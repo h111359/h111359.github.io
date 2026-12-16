@@ -158,7 +158,8 @@ class BilingualPortfolioTests(unittest.TestCase):
             for anchor in parse_page("apps-bg.html").anchors
             if anchor["attrs"].get("href", "").startswith("apps/")
         ]
-        self.assertEqual(len(english_links), 6)
+        self.assertEqual(len(english_links), 7)
+        self.assertIn("apps/transcriber/index.html", english_links)
         self.assertEqual(bulgarian_links, english_links)
 
     def test_all_local_page_targets_exist(self) -> None:

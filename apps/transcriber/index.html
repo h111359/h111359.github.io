@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Audio Transcriber | Hristo M. Hristov</title>
+<link rel="stylesheet" href="../../css/main.css">
+<style>
+  main {width:min(48rem,92%); margin:3rem auto}
+  h1 {font:normal clamp(2.4rem,7vw,4rem) Georgia,serif; margin:.6rem 0}
+  section {background:#fffdf9;border:1px solid #dcd7ce;border-radius:16px;padding:clamp(1rem,4vw,2rem);margin:1rem 0}
+  label {display:block;font-weight:600}
+  input,select,textarea {display:block;width:100%;margin:.4rem 0 1rem;padding:.7rem;background:white;border:1px solid #998e82;border-radius:6px;color:#262521;font:inherit}
+  textarea {resize:vertical;line-height:1.55}
+  button {background:#205851;color:white;font:inherit;border:0;border-radius:6px;padding:.65rem 1rem;cursor:pointer;margin:.25rem .25rem .25rem 0}
+  button:disabled {opacity:.55;cursor:default}
+  audio,progress {width:100%;accent-color:#205851}
+  summary {cursor:pointer;font-weight:600}
+  details {padding:.8rem 0;border-top:1px solid #ded9cf;overflow-wrap:anywhere}
+  p {margin:.8rem 0}
+  [hidden] {display:none!important}
+</style>
+<body class="site-page">
+<main>
+  <a class="site-text-link" href="../../apps.html">← Projects</a>
+  <h1>Audio Transcriber</h1>
+  <p>Transcribe an M4A recording on this device. Your audio stays in this browser.</p>
+  <section>
+    <label>Recording<input id="file" type="file" accept=".m4a,audio/mp4,audio/x-m4a"></label>
+    <audio id="player" controls hidden></audio>
+    <label>Spoken language<select id="language"><option value="english">English</option><option value="bulgarian">Български (Bulgarian)</option></select></label>
+    <p>First use downloads several hundred MB from Hugging Face and jsDelivr. Use a desktop browser and keep this tab open. Three passes can take longer than the recording.</p>
+    <button id="start" disabled>Transcribe and check</button>
+    <button id="stop" hidden>Cancel</button>
+    <p id="status" role="status"></p>
+    <progress id="progress" hidden></progress>
+  </section>
+  <section id="output" hidden>
+    <label for="draft">Editable transcript</label>
+    <textarea id="draft" rows="10"></textarea>
+    <button id="copy">Copy text</button>
+    <button id="save">Download .txt</button>
+    <span id="feedback" role="status"></span>
+    <h2>Review</h2>
+    <p>Whisper Small supplies the draft. Base and Tiny provide comparisons. We flag wording differences, unexpected alphabets and repeated phrases. All three models can share mistakes. Check names and numbers against the audio.</p>
+    <p id="report"></p>
+    <div id="checks"></div>
+  </section>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>
