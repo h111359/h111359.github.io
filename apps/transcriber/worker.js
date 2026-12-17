@@ -3,9 +3,9 @@
 env.allowLocalModels = false;
 env.backends.onnx.wasm.numThreads = 1;
 
-onmessage = async ({ data: { model, language, samples, ranges } }) => {
+onmessage = async ({ data: { language, samples, ranges } }) => {
   try {
-    const recognize = await pipeline('automatic-speech-recognition', 'onnx-community/whisper-' + model, {
+    const recognize = await pipeline('automatic-speech-recognition', 'onnx-community/whisper-small', {
       device: 'wasm', dtype: 'q8',
       progress_callback(event) {
         if (event.status === 'progress') postMessage({ file: event.file, loaded: event.loaded });

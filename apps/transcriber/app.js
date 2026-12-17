@@ -2,7 +2,6 @@
 
 const { file, player, language, start, stop, status, progress, output, draft, copy, save,
   feedback, report, checks } = Object.fromEntries([...document.querySelectorAll('[id]')].map(el => [el.id, el]));
-const models = ['small', 'base', 'tiny'];
 let cancel;
 
 function reset() {
@@ -35,7 +34,7 @@ async function decode(recording) {
 
 function showResults(rows, ranges) {
   output.hidden = false;
-  draft.value = rows.map(row => row.text[0]).filter(Boolean).join('\n\n');
+  draft.value = rows.map(row => row.text).filter(Boolean).join('\n\n');
   checks.replaceChildren();
   let flagged = 0;
   rows.forEach(({ text, silent }, i) => {
@@ -45,7 +44,7 @@ function showResults(rows, ranges) {
     const summary = document.createElement('summary');
     const seconds = ranges[i][0] / rate;
     const time = Math.floor(seconds / 60) + ':' + String(Math.floor(seconds % 60)).padStart(2, '0');
-    summary.textContent = time + ' · ' + (issues.join(' · ') || (text.length === 3 ? 'All three agree on wording' : 'Checks incomplete'));
+    summary.textContent = time + ' · ' + (issues.join(' · ') || 'No issues flagged');
     const play = document.createElement('button');
     play.textContent = 'Play from ' + time;
     play.onclick = () => {
@@ -53,20 +52,16 @@ function showResults(rows, ranges) {
       player.play().catch(() => feedback.textContent = 'Use the audio player above.');
     };
     details.append(summary, play);
-    text.forEach((value, pass) => {
-      const p = document.createElement('p');
-      p.textContent = 'Whisper ' + models[pass] + ' — ' + (value || '(no speech recognized)');
-      details.append(p);
-    });
+    const p = document.createElement('p');
+    p.textContent = text || '(no speech recognized)';
+    details.append(p);
     checks.append(details);
   });
-  report.textContent = flagged + ' of ' + rows.length + ' sections flagged. Comparisons refer to the original draft and ignore case and punctuation.';
+  report.textContent = flagged + ' of ' + rows.length + ' sections flagged. Flags refer to the original draft.';
 }
 
-// Release each model's WASM memory before loading the next one.
-async function runPass(pass, samples, ranges, rows) {
-  const model = models[pass];
-  const label = 'Pass ' + (pass + 1) + '/3 · Whisper ' + model;
+async function transcribe(samples, ranges, rows) {
+  const label = 'Whisper Small';
   status.textContent = label + ' · Loading…';
   const worker = new Worker('./worker.js', { type: 'module' });
   try {
@@ -80,13 +75,12 @@ async function runPass(pass, samples, ranges, rows) {
           return;
         }
         const { i, text, silent } = data;
-        rows[i].text.push(text);
-        rows[i].silent = silent;
-        progress.value = pass * ranges.length + i + 1;
+        rows.push({ text, silent });
+        progress.value = i + 1;
         status.textContent = label + ' · ' + (i + 1) + '/' + ranges.length + ' sections';
         if (i + 1 === ranges.length) resolve();
       };
-      worker.postMessage({ model, language: language.value, samples, ranges });
+      worker.postMessage({ language: language.value, samples, ranges }, [samples.buffer]);
     });
   } finally {
     worker.terminate();
@@ -104,20 +98,18 @@ start.onclick = async () => {
     const samples = await decode(file.files[0]);
     if (!samples.length) throw new Error('Empty recording');
     ranges = split(samples);
-    rows = ranges.map(() => ({ text: [] }));
-    progress.max = models.length * ranges.length;
+    progress.max = ranges.length;
     progress.value = 0;
     progress.hidden = stop.hidden = false;
-    for (let i = 0; i < models.length; i++) await runPass(i, samples, ranges, rows);
-    status.textContent = 'Three passes complete. Review the draft before sharing.';
+    await transcribe(samples, ranges, rows);
+    status.textContent = 'Transcription complete. Review the draft before sharing.';
   } catch (error) {
-    status.textContent = rows.length ? 'Checks incomplete. ' + error.message :
+    status.textContent = ranges ? 'Transcription incomplete. ' + error.message :
       'Unable to decode this file. Try an AAC-encoded M4A in a current desktop browser.';
   } finally {
     file.disabled = language.disabled = start.disabled = false;
     progress.hidden = stop.hidden = true;
-    const available = rows.filter(row => row.text.length);
-    if (available.length) showResults(available, ranges);
+    if (rows.length) showResults(rows, ranges);
   }
 };
 

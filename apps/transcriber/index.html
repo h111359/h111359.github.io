@@ -28,7 +28,7 @@
     <label>Recording<input id="file" type="file" accept=".m4a,audio/mp4,audio/x-m4a"></label>
     <audio id="player" controls hidden></audio>
     <label>Spoken language<select id="language"><option value="english">English</option><option value="bulgarian">Български (Bulgarian)</option></select></label>
-    <p>First use downloads several hundred MB from Hugging Face and jsDelivr. Use a desktop browser and keep this tab open. Three passes can take longer than the recording.</p>
+    <p>First use downloads several hundred MB from Hugging Face and jsDelivr. Use a desktop browser and keep this tab open. Long recordings may take a while.</p>
     <button id="start" disabled>Transcribe and check</button>
     <button id="stop" hidden>Cancel</button>
     <p id="status" role="status"></p>
@@ -41,7 +41,7 @@
     <button id="save">Download .txt</button>
     <span id="feedback" role="status"></span>
     <h2>Review</h2>
-    <p>Whisper Small supplies the draft. Base and Tiny provide comparisons. We flag wording differences, unexpected alphabets and repeated phrases. All three models can share mistakes. Check names and numbers against the audio.</p>
+    <p>Whisper Small transcribes the recording. We flag missing text, unexpected alphabets and repeated phrases. Replay sections to check names, numbers and other details.</p>
     <p id="report"></p>
     <div id="checks"></div>
   </section>

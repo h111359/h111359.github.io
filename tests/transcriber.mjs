@@ -10,11 +10,11 @@ for (const suffix of ['', '-bg']) {
   assert.equal(page('apps').match(/href="apps\//g).length, 7);
 }
 
-assert.deepEqual(review(['Здравей!', 'здравей', 'Здравей.'], 'bulgarian'), []);
-assert.deepEqual(review(['One', 'one', 'two'], 'english'), ['Different wording']);
-assert.deepEqual(review(['test'], 'bulgarian'), ['Check alphabet']);
-assert.deepEqual(review(['да да да'], 'bulgarian'), ['Repeated phrase']);
-assert.deepEqual(review([''], 'english', true), ['Silence']);
+assert.deepEqual(review('Здравей!', 'bulgarian'), []);
+assert.deepEqual(review('One two three', 'english'), []);
+assert.deepEqual(review('test', 'bulgarian'), ['Check alphabet']);
+assert.deepEqual(review('да да да', 'bulgarian'), ['Repeated phrase']);
+assert.deepEqual(review('', 'english', true), ['Silence']);
 const samples = new Float32Array(61 * rate).fill(0.5);
 samples.fill(0, 23 * rate, 24 * rate);
 const ranges = split(samples);

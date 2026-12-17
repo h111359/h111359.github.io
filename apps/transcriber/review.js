@@ -21,13 +21,11 @@ export function split(samples) {
   return ranges;
 }
 
-export function review(results, language, silent) {
+export function review(text, language, silent) {
   if (silent) return ['Silence'];
-  const normalized = results.map(text => (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) || []).join(' '));
-  const draft = normalized[0];
+  const draft = (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) || []).join(' ');
   const issues = [];
   if (!draft) issues.push('No words detected');
-  if (new Set(normalized).size > 1) issues.push('Different wording');
   const unexpected = language === 'bulgarian' ? /\p{Script=Latin}/u : /\p{Script=Cyrillic}/u;
   if (unexpected.test(draft)) issues.push('Check alphabet');
   if (/(?:^| )((?:\S+ ){0,7}\S+)(?: \1){2}(?: |$)/u.test(draft)) issues.push('Repeated phrase');
