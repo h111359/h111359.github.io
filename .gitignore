@@ -2,3 +2,6 @@
 .aib_brain
 china/materials
 china/materials/_Voice 250724_092018.txt
+
+# Keep local audio recordings out of the public website.
+/apps/transcriber/*.[mM]4[aA]

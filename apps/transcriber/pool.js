@@ -19,7 +19,9 @@ export async function runPool({ workers, threads, samples, ranges, language, row
         if (!retry.length && next === ranges.length) return;
         const i = retry.pop() ?? next++;
         const [start, end] = ranges[i];
-        const audio = samples.slice(start, end);
+        const audio = samples instanceof Int16Array
+          ? Float32Array.from(samples.subarray(start, end), value => value / 32768)
+          : samples.slice(start, end);
         worker.job = i;
         worker.postMessage({ i, audio, language }, [audio.buffer]);
       }

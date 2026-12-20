@@ -38,7 +38,7 @@ async function testPool(cancel) {
   const workers = [], rows = [], signal = {};
   signal.addEventListener = (_, handler) => { signal.abort = handler; };
   const task = runPool({
-    workers: 2, threads: 1, samples: new Float32Array([1, 2, 3]),
+    workers: 2, threads: 1, samples: cancel ? new Float32Array([1, 2, 3]) : new Int16Array([0, -16384, 8192]),
     ranges: [[0, 1], [1, 2], [2, 3]], language: 'bulgarian', rows, signal,
     update() {},
     create() {
@@ -53,7 +53,8 @@ async function testPool(cancel) {
   });
   workers[0].send({ ready: true });
   workers[1].send({ ready: true });
-  assert.equal(workers[1].last.audio[0], 2);
+  assert.ok(workers[1].last.audio instanceof Float32Array);
+  assert.equal(workers[1].last.audio[0], cancel ? 2 : -0.5);
   workers[1].send({ i: 1, text: 'second' });
   assert.equal(workers[1].last.i, 2);
   if (cancel) {

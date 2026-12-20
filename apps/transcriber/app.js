@@ -1,4 +1,5 @@
-﻿import { plan, runPool } from './pool.js';
+﻿import { decode } from './decode.js';
+import { plan, runPool } from './pool.js?v=3';
 import { rate, split, review } from './review.js';
 
 const { file, player, language, start, stop, status, progress, output, draft, copy, save,
@@ -21,17 +22,6 @@ file.onchange = () => {
 };
 language.onchange = reset;
 stop.onclick = () => cancel?.();
-
-async function decode(recording) {
-  const context = new OfflineAudioContext(1, 1, rate);
-  const buffer = await context.decodeAudioData(await recording.arrayBuffer());
-  const samples = new Float32Array(buffer.length);
-  for (let c = 0; c < buffer.numberOfChannels; c++) {
-    const channel = buffer.getChannelData(c);
-    for (let i = 0; i < samples.length; i++) samples[i] += channel[i] / buffer.numberOfChannels;
-  }
-  return samples;
-}
 
 function showResults(rows, ranges) {
   output.hidden = false;
@@ -98,8 +88,14 @@ start.onclick = async () => {
   performanceMode.disabled = file.disabled = language.disabled = start.disabled = true;
   status.textContent = 'Decoding audio…';
   let rows = [], ranges;
+  const decoding = new AbortController();
+  cancel = () => decoding.abort();
+  stop.hidden = false;
   try {
-    const samples = await decode(file.files[0]);
+    const samples = await decode(file.files[0], decoding.signal, message => {
+      status.textContent = message;
+    });
+    decoding.signal.throwIfAborted();
     if (!samples.length) throw new Error('Empty recording');
     ranges = split(samples);
     progress.max = ranges.length;
@@ -108,8 +104,9 @@ start.onclick = async () => {
     await transcribe(samples, ranges, rows);
     status.textContent = 'Transcription complete. Review the draft before sharing.';
   } catch (error) {
-    status.textContent = ranges ? 'Transcription incomplete. ' + error.message :
-      'Unable to decode this file. Try an AAC-encoded M4A in a current desktop browser.';
+    status.textContent = decoding.signal.aborted ? 'Decoding cancelled.' :
+      ranges ? 'Transcription incomplete. ' + error.message :
+      'Audio decoding failed. ' + (error.message || String(error));
   } finally {
     performanceMode.disabled = file.disabled = language.disabled = start.disabled = false;
     progress.hidden = stop.hidden = true;
