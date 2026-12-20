@@ -25,3 +25,49 @@ ranges.forEach(([start, end], i) => {
   assert.ok(end > start && end - start <= 29 * rate);
   if (i) assert.equal(start, ranges[i - 1][1]);
 });
+
+import { plan, runPool } from '../apps/transcriber/pool.js';
+
+assert.equal(plan('high', 8, 8, false, 20).workers, 7);
+assert.equal(plan('full', 8, 8, false, 20).workers, 8);
+assert.equal(plan('auto', 8, 4, false, 20).workers, 2);
+assert.equal(plan('full', 8, 8, false, 1).workers, 1);
+assert.deepEqual(plan('high', 8, 8, true, 1), { workers: 1, threads: 7 });
+
+async function testPool(cancel) {
+  const workers = [], rows = [], signal = {};
+  signal.addEventListener = (_, handler) => { signal.abort = handler; };
+  const task = runPool({
+    workers: 2, threads: 1, samples: new Float32Array([1, 2, 3]),
+    ranges: [[0, 1], [1, 2], [2, 3]], language: 'bulgarian', rows, signal,
+    update() {},
+    create() {
+      const worker = {
+        postMessage(data) { this.last = data; },
+        send(data) { this.onmessage({ data }); },
+        terminate() { this.stopped = true; }
+      };
+      workers.push(worker);
+      return worker;
+    }
+  });
+  workers[0].send({ ready: true });
+  workers[1].send({ ready: true });
+  assert.equal(workers[1].last.audio[0], 2);
+  workers[1].send({ i: 1, text: 'second' });
+  assert.equal(workers[1].last.i, 2);
+  if (cancel) {
+    signal.abort();
+    await assert.rejects(task, /Cancelled/);
+  } else {
+    workers[1].send({ error: 'failed' });
+    workers[0].send({ i: 0, text: 'first' });
+    assert.equal(workers[0].last.i, 2);
+    workers[0].send({ i: 2, text: 'third' });
+    await task;
+    assert.deepEqual(rows.map(row => row.text), ['first', 'second', 'third']);
+  }
+  assert.ok(workers.every(worker => worker.stopped));
+}
+await testPool(false);
+await testPool(true);

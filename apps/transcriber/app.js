@@ -1,4 +1,5 @@
-﻿import { rate, split, review } from './review.js';
+﻿import { plan, runPool } from './pool.js';
+import { rate, split, review } from './review.js';
 
 const { file, player, language, start, stop, status, progress, output, draft, copy, save,
   feedback, report, checks } = Object.fromEntries([...document.querySelectorAll('[id]')].map(el => [el.id, el]));
@@ -37,8 +38,8 @@ function showResults(rows, ranges) {
   draft.value = rows.map(row => row.text).filter(Boolean).join('\n\n');
   checks.replaceChildren();
   let flagged = 0;
-  rows.forEach(({ text, silent }, i) => {
-    const issues = review(text, language.value, silent);
+  rows.forEach(({ text, silent, missing }, i) => {
+    const issues = missing ? ['Untranscribed'] : review(text, language.value, silent);
     if (issues.length && !silent) flagged++;
     const details = document.createElement('details');
     const summary = document.createElement('summary');
@@ -60,38 +61,41 @@ function showResults(rows, ranges) {
   report.textContent = flagged + ' of ' + rows.length + ' sections flagged. Flags refer to the original draft.';
 }
 
-async function transcribe(samples, ranges, rows) {
-  const label = 'Whisper Small';
-  status.textContent = label + ' · Loading…';
-  const worker = new Worker('./worker.js', { type: 'module' });
-  try {
-    await new Promise((resolve, reject) => {
-      cancel = () => reject(new Error('Cancelled.'));
-      worker.onerror = () => reject(new Error('Cannot load the recognition worker. Check your connection and browser support.'));
-      worker.onmessage = ({ data }) => {
-        if (data.error) return reject(new Error(data.error));
-        if (data.file) {
-          status.textContent = label + ' · ' + data.file + ' · ' + Math.round(data.loaded / 1e6) + ' MB loaded';
-          return;
-        }
-        const { i, text, silent } = data;
-        rows.push({ text, silent });
-        progress.value = i + 1;
-        status.textContent = label + ' · ' + (i + 1) + '/' + ranges.length + ' sections';
-        if (i + 1 === ranges.length) resolve();
-      };
-      worker.postMessage({ language: language.value, samples, ranges }, [samples.buffer]);
-    });
-  } finally {
-    worker.terminate();
-    cancel = null;
-  }
+const performanceMode = document.getElementById('performanceMode');
+const cores = navigator.hardwareConcurrency || 2;
+const isolated = window.crossOriginIsolated && typeof SharedArrayBuffer !== 'undefined';
+function settings(sections = Infinity) {
+  return plan(performanceMode.value, cores, navigator.deviceMemory || 4, isolated, sections);
 }
+function describe({ workers, threads }) {
+  return isolated ? threads + ' CPU thread(s)' : workers + ' parallel worker(s)';
+}
+performanceMode.onchange = () => {
+  document.getElementById('capacity').textContent = cores + ' logical CPUs reported. Up to ' +
+    describe(settings()) + '. ' + (isolated ? 'One shared model.' :
+      'Each worker uses a separate model copy. Short recordings use fewer workers. Choose low memory if the browser slows down.');
+};
+performanceMode.onchange();
 
+async function transcribe(samples, ranges, rows) {
+  const config = settings(ranges.length);
+  const controller = new AbortController();
+  cancel = () => controller.abort();
+  status.textContent = 'Loading Whisper Small…';
+  await runPool({
+    ...config, samples, ranges, rows, language: language.value, signal: controller.signal,
+    update(done, workers, download) {
+      progress.value = done;
+      status.textContent = download ?
+        'Whisper Small · ' + download.file + ' · ' + Math.round(download.loaded / 1e6) + ' MB loaded' :
+        describe({ ...config, workers }) + ' · ' + done + '/' + ranges.length + ' sections';
+    }
+  });
+}
 start.onclick = async () => {
   if (draft.value && !confirm('Replace the current transcript and any edits?')) return;
   reset();
-  file.disabled = language.disabled = start.disabled = true;
+  performanceMode.disabled = file.disabled = language.disabled = start.disabled = true;
   status.textContent = 'Decoding audio…';
   let rows = [], ranges;
   try {
@@ -107,9 +111,12 @@ start.onclick = async () => {
     status.textContent = ranges ? 'Transcription incomplete. ' + error.message :
       'Unable to decode this file. Try an AAC-encoded M4A in a current desktop browser.';
   } finally {
-    file.disabled = language.disabled = start.disabled = false;
+    performanceMode.disabled = file.disabled = language.disabled = start.disabled = false;
     progress.hidden = stop.hidden = true;
-    if (rows.length) showResults(rows, ranges);
+    cancel = null;
+    // Keep timestamps aligned when cancellation leaves a gap between finished sections.
+    if (rows.length) showResults(Array.from(ranges, (_, i) =>
+      rows[i] ?? { text: '[Untranscribed]', missing: true }), ranges);
   }
 };
 

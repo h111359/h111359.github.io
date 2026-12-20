@@ -1,4 +1,4 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -28,6 +28,13 @@
     <label>Recording<input id="file" type="file" accept=".m4a,audio/mp4,audio/x-m4a"></label>
     <audio id="player" controls hidden></audio>
     <label>Spoken language<select id="language"><option value="english">English</option><option value="bulgarian">Български (Bulgarian)</option></select></label>
+    <label>CPU usage<select id="performanceMode" aria-describedby="capacity">
+      <option value="auto">Automatic · balanced memory use</option>
+      <option value="high">High · target 80% of logical CPUs</option>
+      <option value="full">Maximum · target all logical CPUs</option>
+      <option value="low">Low memory · one thread</option>
+    </select></label>
+    <p id="capacity" aria-live="polite"></p>
     <p>First use downloads several hundred MB from Hugging Face and jsDelivr. Use a desktop browser and keep this tab open. Long recordings may take a while.</p>
     <button id="start" disabled>Transcribe and check</button>
     <button id="stop" hidden>Cancel</button>
@@ -46,6 +53,6 @@
     <div id="checks"></div>
   </section>
 </main>
-<script type="module" src="app.js"></script>
+<script type="module" src="app.js?v=2"></script>
 </body>
 </html>
