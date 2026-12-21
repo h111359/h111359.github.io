@@ -1,0 +1,316 @@
+﻿<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Audio Transcriber | Hristo M. Hristov</title>
+<link rel="stylesheet" href="../../css/main.css">
+<style>
+  main {width:min(48rem,92%); margin:3rem auto}
+  h1 {font:normal clamp(2.4rem,7vw,4rem) Georgia,serif; margin:.6rem 0}
+  section {background:#fffdf9;border:1px solid #dcd7ce;border-radius:16px;padding:clamp(1rem,4vw,2rem);margin:1rem 0}
+  label {display:block;font-weight:600}
+  input,select,textarea {display:block;width:100%;margin:.4rem 0 1rem;padding:.7rem;background:white;border:1px solid #998e82;border-radius:6px;color:#262521;font:inherit}
+  textarea {resize:vertical;line-height:1.55}
+  button {background:#205851;color:white;font:inherit;border:0;border-radius:6px;padding:.65rem 1rem;cursor:pointer;margin:.25rem .25rem .25rem 0}
+  button:disabled {opacity:.55;cursor:default}
+  audio,progress {width:100%;accent-color:#205851}
+  summary {cursor:pointer;font-weight:600}
+  details {padding:.8rem 0;border-top:1px solid #ded9cf;overflow-wrap:anywhere}
+  p {margin:.8rem 0}
+  [hidden] {display:none!important}
+  input[type=checkbox] {width:auto;display:inline;margin:0 .4rem 0 0}
+  .options {display:flex;flex-wrap:wrap;gap:1rem;margin:1rem 0}
+  #names {display:grid;grid-template-columns:repeat(auto-fit,minmax(10rem,1fr));gap:.6rem}
+  .turn {border-left:4px solid #bbb;padding:.65rem .8rem;margin:.5rem 0}
+  .turn textarea {margin:.3rem 0;field-sizing:content;min-height:3rem}
+  .turn select {display:inline;width:auto;max-width:100%;margin:0 .5rem 0 0}
+  .color .turn[data-voice] {border-left-color:hsl(var(--h) 55% 36%);background:hsl(var(--h) 50% 95%)}
+  #checks {max-height:65vh;overflow:auto}
+</style>
+<body class="site-page">
+<main>
+  <a class="site-text-link" href="../../apps.html">← Projects</a>
+  <h1>Audio Transcriber</h1>
+  <p>Transcribe an M4A recording on this device. Your audio stays in this browser.</p>
+  <section>
+    <label>Recording<input id="file" type="file" accept=".m4a,audio/mp4,audio/x-m4a"></label>
+    <audio id="player" controls hidden></audio>
+    <label>Spoken language<select id="language"><option value="english">English</option><option value="bulgarian">Български (Bulgarian)</option></select></label>
+    <label><input id="voices" type="checkbox">Recognize different speakers</label>
+    <div id="voiceSettings" hidden>
+      <label>Number of speakers<select id="count"><option value="0">Detect automatically</option></select></label>
+      <p>Downloads about 58 MB from Hugging Face and uses extra time and memory. Voices are numbered locally. Check overlapping speech and short replies.</p>
+      <small>Powered by <a href="https://huggingface.co/Transcripta/sherpa-onnx-speaker-diarization-wasm">Sherpa-ONNX, pyannote and speaker embeddings</a>.</small>
+    </div>
+    <label>CPU usage<select id="performanceMode" aria-describedby="capacity">
+      <option value="auto">Automatic · balanced memory use</option>
+      <option value="high">High · target 80% of logical CPUs</option>
+      <option value="full">Maximum · target all logical CPUs</option>
+      <option value="low">Low memory · one thread</option>
+    </select></label>
+    <p id="capacity" aria-live="polite"></p>
+    <p>First use downloads several hundred MB from Hugging Face and jsDelivr. Use a desktop browser and keep this tab open. Long recordings may take a while.</p>
+    <button id="start" disabled>Transcribe and check</button>
+    <button id="stop" hidden>Cancel</button>
+    <p id="status" role="status"></p>
+    <progress id="progress" hidden></progress>
+  </section>
+  <section id="output" hidden>
+    <h2>Transcript</h2>
+    <div id="names"></div>
+    <div class="options">
+      <label><input type="checkbox" id="timestamps">Include timestamps</label>
+      <label id="highlightLabel"><input type="checkbox" id="highlight" checked>Highlight speakers</label>
+    </div>
+    <label>Export format<select id="format"><option value="txt">Plain text (.txt)</option><option value="md">Markdown (.md)</option><option value="srt">Subtitles (.srt) · always timed</option></select></label>
+    <details><summary>Preview export</summary><textarea id="draft" aria-label="Export preview" readonly rows="8"></textarea></details>
+    <button id="copy">Copy text</button>
+    <button id="save">Download .txt</button>
+    <span id="feedback" role="status"></span>
+    <h2>Edit and review</h2>
+    <p>Edit text below. Play from any timestamp to check the recording. Edits update the preview, clipboard text and download.</p>
+    <p id="report"></p>
+    <div id="checks"></div>
+  </section>
+</main>
+<script type="module">
+const log=msg=>fetch('/result/'+encodeURIComponent(msg));
+try {
+const base='https://huggingface.co/Transcripta/sherpa-onnx-speaker-diarization-wasm/resolve/e978abbb67d995f48e26a9950db4025e297574d5/';
+const cache=await caches.open('transcriber-sherpa-v1');
+for(const name of ['sherpa-onnx-speaker-diarization.js',...['data','js','wasm'].map(ext=>'sherpa-onnx-wasm-main-speaker-diarization.'+ext)])await cache.put(base+name,await fetch('/'+name));
+const {decode}=await import('./decode.js');
+const samples=(await decode(await (await fetch('/audio')).blob(),new AbortController().signal,()=>{})).slice(0,120*16000);
+const {identify,speakerRanges}=await import('./voices.js');
+const turns=await identify(samples,0,new AbortController().signal,log);
+await log('automatic '+turns.length+' speakers '+new Set(turns.map(t=>t.speaker)).size);
+const manual=await identify(samples,2,new AbortController().signal,log);
+await log('manual '+manual.length+' speakers '+new Set(manual.map(t=>t.speaker)).size);
+const ranges=speakerRanges(samples,manual);
+
+
+
+
+
+const { file, player, language, start, stop, status, progress, output, draft, copy, save,
+  feedback, report, checks } = Object.fromEntries([...document.querySelectorAll('[id]')].map(el => [el.id, el]));
+let cancel;
+const {render,clock}=await import('./voices.js');
+const {rate,review}=await import('./review.js');
+const {plan}=await import('./pool.js');
+
+function reset() {
+  output.hidden = true;
+  ui.names.replaceChildren();
+  ui.timestamps.onchange = ui.highlight.onchange = ui.format.onchange = null;
+  draft.value = status.textContent = feedback.textContent = report.textContent = '';
+  checks.replaceChildren();
+  start.disabled = !file.files.length;
+}
+
+file.onchange = () => {
+  reset();
+  if (player.src) URL.revokeObjectURL(player.src);
+  player.hidden = start.disabled;
+  if (!player.hidden) player.src = URL.createObjectURL(file.files[0]);
+  else player.removeAttribute('src');
+};
+language.onchange = reset;
+stop.onclick = () => cancel?.();
+
+const ui = Object.fromEntries([...document.querySelectorAll('[id]')].map(el => [el.id, el]));
+for (let n = 2; n <= 12; n++) ui.count.add(new Option(String(n), String(n)));
+ui.voices.onchange = () => ui.voiceSettings.hidden = !ui.voices.checked;
+
+function showResults(rows, ranges) {
+  output.hidden = false;
+  const labeled = ranges[0][2] !== undefined;
+  ui.highlightLabel.hidden = !labeled;
+  ui.names.replaceChildren();
+  checks.replaceChildren();
+  const names = {};
+  const ids = [...new Set(ranges.map(range => range[2]))].filter(Boolean).sort((a,b) => a-b);
+  const fields = [];
+  function refresh() {
+    ui.timestamps.disabled = ui.format.value === 'srt';
+    checks.classList.toggle('color', ui.highlight.checked);
+    draft.value = render(rows, names, ui.timestamps.checked, ui.format.value);
+    save.textContent = 'Download .' + ui.format.value;
+    feedback.textContent = '';
+  }
+  ui.timestamps.onchange = ui.highlight.onchange = ui.format.onchange = refresh;
+  for (const id of ids) {
+    const label = document.createElement('label');
+    label.textContent = 'Speaker ' + id;
+    const input = document.createElement('input');
+    input.placeholder = 'Enter name';
+    input.oninput = () => {
+      names[id] = input.value.trim();
+      for (const field of fields) field.options[ids.indexOf(id) + 1].text = names[id] || 'Speaker ' + id;
+      refresh();
+    };
+    label.append(input);
+    ui.names.append(label);
+  }
+
+  let flagged = 0;
+  rows.forEach((row, i) => {
+    const [start, end, id, overlap] = ranges[i];
+    Object.assign(row, { start, end, id });
+    if (row.silent && !row.text) return;
+    const issues = row.missing ? ['Untranscribed'] : review(row.text, language.value, row.silent);
+    if (overlap) issues.push('Overlapping voices');
+    if (issues.length) flagged++;
+    const turn = document.createElement('div');
+    turn.className = 'turn';
+    if (labeled) {
+      const field = document.createElement('select');
+      field.setAttribute('aria-label', 'Speaker at ' + clock(start));
+      for (const n of [0, ...ids]) {
+        const option = new Option(n ? 'Speaker ' + n : 'Unknown', String(n));
+        field.add(option);
+      }
+      field.value = String(id);
+      function assign() {
+        row.id = Number(field.value);
+        turn.toggleAttribute('data-voice', !!row.id);
+        turn.style.setProperty('--h', String((row.id * 137) % 360));
+      }
+      assign();
+      field.onchange = () => { assign(); refresh(); };
+      fields.push(field);
+      turn.append(field);
+    }
+    const play = document.createElement('button');
+    play.textContent = '▶ ' + clock(start);
+    play.onclick = () => {
+      player.currentTime = start / rate;
+      player.play().catch(() => feedback.textContent = 'Use the audio player above.');
+    };
+    const input = document.createElement('textarea');
+    input.rows = 2;
+    input.setAttribute('aria-label', 'Text at ' + clock(start));
+    input.value = row.text;
+    input.oninput = () => { row.text = input.value; refresh(); };
+    turn.append(play, ' ' + issues.join(' · '), input);
+    checks.append(turn);
+  });
+  report.textContent = flagged + ' sections flagged in the original draft.';
+  refresh();
+}
+
+const performanceMode = document.getElementById('performanceMode');
+const cores = navigator.hardwareConcurrency || 2;
+const isolated = window.crossOriginIsolated && typeof SharedArrayBuffer !== 'undefined';
+function settings(sections = Infinity) {
+  return plan(performanceMode.value, cores, navigator.deviceMemory || 4, isolated, sections);
+}
+function describe({ workers, threads }) {
+  return isolated ? threads + ' CPU thread(s)' : workers + ' parallel worker(s)';
+}
+performanceMode.onchange = () => {
+  document.getElementById('capacity').textContent = cores + ' logical CPUs reported. Up to ' +
+    describe(settings()) + '. ' + (isolated ? 'One shared model.' :
+      'Each worker uses a separate model copy. Short recordings use fewer workers. Choose low memory if the browser slows down.');
+};
+performanceMode.onchange();
+
+async function transcribe(samples, ranges, rows) {
+  const config = settings(ranges.length);
+  const controller = new AbortController();
+  cancel = () => controller.abort();
+  status.textContent = 'Loading Whisper Small…';
+  await runPool({
+    ...config, samples, ranges, rows, language: language.value, signal: controller.signal,
+    update(done, workers, download) {
+      progress.value = done;
+      status.textContent = download ?
+        'Whisper Small · ' + download.file + ' · ' + Math.round(download.loaded / 1e6) + ' MB loaded' :
+        describe({ ...config, workers }) + ' · ' + done + '/' + ranges.length + ' sections';
+    }
+  });
+}
+start.onclick = async () => {
+  if (draft.value && !confirm('Replace the current transcript and any edits?')) return;
+  reset();
+  ui.voices.disabled = ui.count.disabled = performanceMode.disabled = file.disabled = language.disabled = start.disabled = true;
+  status.textContent = 'Decoding audio…';
+  let rows = [], ranges;
+  let stage = 'Audio decoding';
+  const decoding = new AbortController();
+  cancel = () => decoding.abort();
+  stop.hidden = false;
+  try {
+    const samples = await decode(file.files[0], decoding.signal, message => {
+      status.textContent = message;
+    });
+    decoding.signal.throwIfAborted();
+    if (!samples.length) throw new Error('Empty recording');
+    if (ui.voices.checked) {
+      stage = 'Speaker detection';
+      status.textContent = 'Loading speaker models (about 58 MB)…';
+      progress.removeAttribute('value');
+      progress.hidden = false;
+      const turns = await identify(samples, Number(ui.count.value), decoding.signal,
+        message => status.textContent = message);
+      ranges = speakerRanges(samples, turns);
+    } else {
+      ranges = split(samples);
+    }
+    progress.max = ranges.length;
+    progress.value = 0;
+    progress.hidden = stop.hidden = false;
+    await transcribe(samples, ranges, rows);
+    status.textContent = 'Transcription complete. Review the draft before sharing.';
+  } catch (error) {
+    status.textContent = decoding.signal.aborted ? stage + ' cancelled.' :
+      ranges ? 'Transcription incomplete. ' + error.message :
+      stage + ' failed. ' + (error.message || String(error)) +
+      (stage === 'Speaker detection' ? ' Retry with speaker recognition off to transcribe without labels.' : '');
+  } finally {
+    ui.voices.disabled = ui.count.disabled = performanceMode.disabled = file.disabled = language.disabled = start.disabled = false;
+    progress.hidden = stop.hidden = true;
+    cancel = null;
+    // Keep timestamps aligned when cancellation leaves a gap between finished sections.
+    if (rows.length) showResults(Array.from(ranges, (_, i) =>
+      rows[i] ?? { text: '[Untranscribed]', missing: true }), ranges);
+  }
+};
+
+draft.oninput = () => feedback.textContent = '';
+copy.onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(draft.value);
+    feedback.textContent = 'Copied';
+  } catch {
+    draft.parentElement.open = true;
+    draft.focus();
+    draft.select();
+    feedback.textContent = 'Text selected. Press Ctrl+C or ⌘C.';
+  }
+};
+save.onclick = () => {
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([draft.value], { type: 'text/plain;charset=utf-8' }));
+  link.download = file.files[0].name.replace(/\.m4a$/i, '') + '.' + ui.format.value;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+};
+
+
+showResults(ranges.map(()=>({text:'hello'})),ranges);
+let name=document.querySelector('#names input');name.value='Alex';name.oninput();
+let field=document.querySelector('#checks textarea');field.value='Здравей';field.oninput();
+for(const fmt of ['txt','md','srt']){
+ui.format.value=fmt;ui.format.onchange();
+if(!draft.value.includes('Alex')||!draft.value.includes('Здравей')||(fmt==='srt'&&!draft.value.includes('-->')))throw Error(fmt);
+}
+await log('editor passed');
+}catch(e){await log(String(e)+' '+e.stack)}
+await log('end')
+</script>
+</body>
+</html>
+
+
+

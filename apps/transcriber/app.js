@@ -1,4 +1,4 @@
-﻿import { identify, speakerRanges, clock, render } from './voices.js';
+﻿import { identify, speakerRanges, clock, render } from './voices.js?v=5';
 import { decode } from './decode.js';
 import { plan, runPool } from './pool.js?v=3';
 import { rate, split, review } from './review.js';
@@ -160,7 +160,11 @@ start.onclick = async () => {
       progress.removeAttribute('value');
       progress.hidden = false;
       const turns = await identify(samples, Number(ui.count.value), decoding.signal,
-        message => status.textContent = message);
+        (message, completed, total) => {
+          status.textContent = message;
+          progress.max = total;
+          progress.value = completed;
+        });
       ranges = speakerRanges(samples, turns);
     } else {
       ranges = split(samples);

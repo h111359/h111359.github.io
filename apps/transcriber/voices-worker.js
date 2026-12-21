@@ -33,21 +33,21 @@ async function initialize() {
   });
 }
 
-onmessage = async ({ data: { samples, count } }) => {
+let detector;
+onmessage = async ({ data: { audio, count } }) => {
   try {
-    await initialize();
-    postMessage({ analyzing: true });
-    const detector = createOfflineSpeakerDiarization(Module, {
-      segmentation: { pyannote: { model: './segmentation.onnx', windowShiftRatio: 0.5 } },
-      embedding: { model: './embedding.onnx' },
-      clustering: { numClusters: count || -1, threshold: 0.7 },
-      minDurationOn: 0.3, minDurationOff: 0.5
-    });
-    const audio = samples instanceof Int16Array
-      ? Float32Array.from(samples, value => value / 32768) : samples;
-    const turns = detector.process(audio);
-    detector.free();
-    postMessage({ turns });
+    if (!audio) {
+      await initialize();
+      detector = createOfflineSpeakerDiarization(Module, {
+        segmentation: { pyannote: { model: './segmentation.onnx', windowShiftRatio: 0.5 } },
+        embedding: { model: './embedding.onnx' },
+        clustering: { numClusters: count || -1, threshold: 0.7 },
+        minDurationOn: 0.3, minDurationOff: 0.5
+      });
+      postMessage({ ready: true });
+    } else {
+      postMessage({ turns: detector.process(audio) });
+    }
   } catch (error) {
     postMessage({ error: String(error) });
   }

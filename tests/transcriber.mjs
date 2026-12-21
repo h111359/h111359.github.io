@@ -73,7 +73,21 @@ async function testPool(cancel) {
 await testPool(false);
 await testPool(true);
 
-import { clock, render, speakerRanges } from '../apps/transcriber/voices.js';
+import { clock, render, speakerRanges, matchVoices } from '../apps/transcriber/voices.js';
+
+// Local cluster numbers can reverse between batches. Reference audio must
+// never appear as an extra turn or change the timestamps in the real clip.
+const anchors = [{ id: 0, start: 0, end: 4 }, { id: 1, start: 5, end: 9 }];
+const local = [
+  { speaker: 1, start: 0, end: 4 }, { speaker: 0, start: 5, end: 9 },
+  { speaker: 0, start: 10, end: 13 }, { speaker: 1, start: 14, end: 17 },
+  { speaker: 2, start: 17, end: 21 }
+];
+assert.deepEqual(matchVoices(local, anchors, 10, 10, 0), [
+  { speaker: 1, start: 0, end: 3 }, { speaker: 0, start: 4, end: 7 },
+  { speaker: 2, start: 7, end: 10 }
+]);
+assert.deepEqual(matchVoices(local.slice(0, 2), anchors, 10, 10, 2), []);
 
 const voices = speakerRanges(samples, [
   { start: 0, end: 4, speaker: 7 },
