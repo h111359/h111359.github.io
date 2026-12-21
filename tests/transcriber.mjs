@@ -29,6 +29,9 @@ ranges.forEach(([start, end], i) => {
 import { plan, runPool } from '../apps/transcriber/pool.js';
 
 assert.equal(plan('high', 8, 8, false, 20).workers, 7);
+assert.equal(plan('auto', 8, 8, false, 533, true).workers, 2);
+assert.equal(plan('auto', 8, 8, false, 20, false).workers, 4);
+assert.equal(plan('high', 8, 8, false, 533, true).workers, 7);
 assert.equal(plan('full', 8, 8, false, 20).workers, 8);
 assert.equal(plan('auto', 8, 4, false, 20).workers, 2);
 assert.equal(plan('full', 8, 8, false, 1).workers, 1);

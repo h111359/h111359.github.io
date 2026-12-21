@@ -1,6 +1,6 @@
 ﻿import { identify, speakerRanges, clock, render } from './voices.js?v=5';
 import { decode } from './decode.js';
-import { plan, runPool } from './pool.js?v=3';
+import { plan, runPool } from './pool.js?v=5';
 import { rate, split, review } from './review.js';
 
 const { file, player, language, start, stop, status, progress, output, draft, copy, save,
@@ -22,6 +22,7 @@ file.onchange = () => {
   player.hidden = start.disabled;
   if (!player.hidden) player.src = URL.createObjectURL(file.files[0]);
   else player.removeAttribute('src');
+  performanceMode.onchange();
 };
 language.onchange = reset;
 stop.onclick = () => cancel?.();
@@ -110,8 +111,9 @@ function showResults(rows, ranges) {
 const performanceMode = document.getElementById('performanceMode');
 const cores = navigator.hardwareConcurrency || 2;
 const isolated = window.crossOriginIsolated && typeof SharedArrayBuffer !== 'undefined';
-function settings(sections = Infinity) {
-  return plan(performanceMode.value, cores, navigator.deviceMemory || 4, isolated, sections);
+function settings(sections = Infinity, duration = player.duration) {
+  const longRecording = duration >= 1800 || file.files[0]?.size >= 32 * 1024 * 1024;
+  return plan(performanceMode.value, cores, navigator.deviceMemory || 4, isolated, sections, longRecording);
 }
 function describe({ workers, threads }) {
   return isolated ? threads + ' CPU thread(s)' : workers + ' parallel worker(s)';
@@ -122,9 +124,10 @@ performanceMode.onchange = () => {
       'Each worker uses a separate model copy. Short recordings use fewer workers. Choose low memory if the browser slows down.');
 };
 performanceMode.onchange();
+player.onloadedmetadata = performanceMode.onchange;
 
 async function transcribe(samples, ranges, rows) {
-  const config = settings(ranges.length);
+  const config = settings(ranges.length, samples.length / rate);
   const controller = new AbortController();
   cancel = () => controller.abort();
   status.textContent = 'Loading Whisper Small…';

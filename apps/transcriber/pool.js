@@ -1,8 +1,8 @@
-﻿export function plan(mode, cores, memory, isolated, sections) {
+﻿export function plan(mode, cores, memory, isolated, sections, longRecording = false) {
   const target = mode === 'low' ? 1 : mode === 'full' ? cores : Math.ceil(cores * 0.8);
   if (isolated) return { workers: 1, threads: target };
   // Each standalone worker holds its own model and inference buffers.
-  const limit = mode === 'auto' ? Math.min(4, Math.max(1, Math.floor(memory / 2))) : 8;
+  const limit = mode === 'auto' ? Math.min(longRecording ? 2 : 4, Math.max(1, Math.floor(memory / 2))) : 8;
   return { workers: Math.min(target, limit, sections), threads: 1 };
 }
 
