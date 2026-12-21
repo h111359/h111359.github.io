@@ -1,6 +1,6 @@
 ﻿import { voiceWorkers, identify, speakerRanges, clock, render } from './voices.js?v=8';
 import { decode } from './decode.js';
-import { plan, runPool } from './pool.js?v=5';
+import { plan, runPool } from './pool.js?v=9';
 import { rate, split, review } from './review.js';
 
 const { file, player, language, start, stop, status, progress, output, draft, copy, save,
@@ -114,45 +114,48 @@ function showResults(rows, ranges) {
 const performanceMode = document.getElementById('performanceMode');
 const cores = navigator.hardwareConcurrency || 2;
 const isolated = window.crossOriginIsolated && typeof SharedArrayBuffer !== 'undefined';
-function settings(sections = Infinity, duration = player.duration) {
-  const longRecording = duration >= 1800 || file.files[0]?.size >= 32 * 1024 * 1024;
-  return plan(performanceMode.value, cores, navigator.deviceMemory || 4, isolated, sections, longRecording);
+ui.workerLimitLabel.hidden = isolated;
+for (let n = 1; n <= cores; n++) ui.workerLimit.add(new Option(String(n), String(n)));
+function settings(sections = Infinity) {
+  return plan(cpuTarget(), isolated, sections, Number(ui.workerLimit.value) || Infinity);
 }
-function speakerLimit() {
+function cpuTarget() {
   return voiceWorkers(performanceMode.value, cores);
 }
 function describe({ workers, threads }) {
   return isolated ? threads + ' CPU thread(s)' : workers + ' parallel worker(s)';
 }
-performanceMode.onchange = () => {
+ui.workerLimit.onchange = performanceMode.onchange = () => {
   document.getElementById('capacity').textContent = cores + ' logical CPUs reported. Up to ' +
     describe(settings()) + ' for transcription. ' +
-    (ui.voices.checked ? 'Speaker detection uses up to ' + speakerLimit() + ' workers from the first batch. ' : '') +
+    (ui.voices.checked ? 'Speaker detection uses up to ' + cpuTarget() + ' workers from the first batch. ' : '') +
     (isolated ? 'Whisper uses one shared model.' :
-      'Each worker uses a separate model copy. Short recordings use fewer workers. Choose low memory if the browser slows down.');
+      'Each Whisper worker loads a separate model. Lower the transcription limit if memory is tight. Short recordings may use fewer workers.');
 };
 performanceMode.onchange();
-player.onloadedmetadata = performanceMode.onchange;
+
 
 async function transcribe(samples, ranges, rows) {
-  const config = settings(ranges.length, samples.length / rate);
+  const config = settings(ranges.length);
   const controller = new AbortController();
   cancel = () => controller.abort();
   status.textContent = 'Loading Whisper Small…';
   await runPool({
     ...config, samples, ranges, rows, language: language.value, signal: controller.signal,
-    update(done, workers, download) {
+    update(done, workers, download, limit) {
       progress.value = done;
       status.textContent = download ?
         'Whisper Small · ' + download.file + ' · ' + Math.round(download.loaded / 1e6) + ' MB loaded' :
-        describe({ ...config, workers }) + ' · ' + done + '/' + ranges.length + ' sections';
+        (isolated ? describe(config) : 'Whisper · ' + workers + '/' + limit + ' workers ready' +
+          (limit < config.workers ? ' (reduced after worker failure)' : '')) +
+        ' · ' + done + '/' + ranges.length + ' sections';
     }
   });
 }
 start.onclick = async () => {
   if (draft.value && !confirm('Replace the current transcript and any edits?')) return;
   reset();
-  ui.voices.disabled = ui.count.disabled = performanceMode.disabled = file.disabled = language.disabled = start.disabled = true;
+  ui.voices.disabled = ui.count.disabled = ui.workerLimit.disabled = performanceMode.disabled = file.disabled = language.disabled = start.disabled = true;
   status.textContent = 'Decoding audio…';
   let rows = [], ranges;
   let stage = 'Audio decoding';
@@ -175,7 +178,7 @@ start.onclick = async () => {
           status.textContent = message;
           progress.max = total;
           progress.value = completed;
-        }, speakerLimit());
+        }, cpuTarget());
       ranges = speakerRanges(samples, turns);
     } else {
       ranges = split(samples);
@@ -191,7 +194,7 @@ start.onclick = async () => {
       stage + ' failed. ' + (error.message || String(error)) +
       (stage === 'Speaker detection' ? ' Retry with speaker recognition off to transcribe without labels.' : '');
   } finally {
-    ui.voices.disabled = ui.count.disabled = performanceMode.disabled = file.disabled = language.disabled = start.disabled = false;
+    ui.voices.disabled = ui.count.disabled = ui.workerLimit.disabled = performanceMode.disabled = file.disabled = language.disabled = start.disabled = false;
     progress.hidden = stop.hidden = true;
     cancel = null;
     // Keep timestamps aligned when cancellation leaves a gap between finished sections.

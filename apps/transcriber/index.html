@@ -44,10 +44,13 @@
       <small>Powered by <a href="https://huggingface.co/Transcripta/sherpa-onnx-speaker-diarization-wasm">Sherpa-ONNX, pyannote and speaker embeddings</a>.</small>
     </div>
     <label>CPU usage<select id="performanceMode" aria-describedby="capacity">
-      <option value="auto">Automatic · 80% for speakers, balanced transcription</option>
+      <option value="auto">Automatic · target 80% for both stages</option>
       <option value="high">High · target 80% of logical CPUs</option>
       <option value="full">Maximum · target all logical CPUs</option>
       <option value="low">Low memory · one thread</option>
+    </select></label>
+    <label id="workerLimitLabel">Transcription worker limit<select id="workerLimit">
+      <option value="0">Follow CPU usage setting</option>
     </select></label>
     <p id="capacity" aria-live="polite"></p>
     <p>First use downloads several hundred MB from Hugging Face and jsDelivr. Use a desktop browser and keep this tab open. Long recordings may take a while.</p>
@@ -74,6 +77,6 @@
     <div id="checks"></div>
   </section>
 </main>
-<script type="module" src="app.js?v=8"></script>
+<script type="module" src="app.js?v=9"></script>
 </body>
 </html>

@@ -28,14 +28,46 @@ ranges.forEach(([start, end], i) => {
 
 import { plan, runPool } from '../apps/transcriber/pool.js';
 
-assert.equal(plan('high', 8, 8, false, 20).workers, 7);
-assert.equal(plan('auto', 8, 8, false, 533, true).workers, 2);
-assert.equal(plan('auto', 8, 8, false, 20, false).workers, 4);
-assert.equal(plan('high', 8, 8, false, 533, true).workers, 7);
-assert.equal(plan('full', 8, 8, false, 20).workers, 8);
-assert.equal(plan('auto', 8, 4, false, 20).workers, 2);
-assert.equal(plan('full', 8, 8, false, 1).workers, 1);
-assert.deepEqual(plan('high', 8, 8, true, 1), { workers: 1, threads: 7 });
+assert.equal(plan(voiceWorkers('auto', 15), false, 533).workers, 12);
+assert.equal(plan(voiceWorkers('auto', 8), false, 533).workers, 7);
+assert.equal(plan(voiceWorkers('full', 16), false, 533).workers, 16);
+assert.equal(plan(12, false, 533, 3).workers, 3);
+assert.equal(plan(12, false, 1).workers, 1);
+assert.deepEqual(plan(12, true, 533), { workers: 1, threads: 12 });
+
+// Simulate the long-recording handoff and a failed allocation after warm-up.
+async function testRamp(failAt) {
+  const started = [], updates = [], rows = [];
+  const task = runPool({
+    ...plan(voiceWorkers('auto', 15), false, 533),
+    samples: new Float32Array([0.1]), ranges: Array.from({length: 533}, () => [0, 1]),
+    language: 'english', rows, signal: new AbortController().signal,
+    update(done, ready, download, target) { updates.push([ready, target]); },
+    create() {
+      if (started.length === failAt) throw new Error('Insufficient memory');
+      const worker = {
+        terminate() { this.stopped = true; },
+        postMessage({ i }) { this.i = i; }
+      };
+      started.push(worker);
+      return worker;
+    }
+  });
+  for (const worker of started) worker.onmessage({data: {ready: true}});
+  const size = failAt || 12;
+  assert.equal(started.length, size);
+  assert.deepEqual(updates.at(-1), [size, size]);
+  for (let i = 0; i < 533; i++) {
+    const worker = started[i % size];
+    assert.equal(worker.i, i);
+    worker.onmessage({data: {i, text: String(i)}});
+  }
+  await task;
+  assert.equal(rows.length, 533);
+  assert.ok(started.every(worker => worker.stopped));
+}
+await testRamp();
+await testRamp(5);
 
 async function testPool(cancel) {
   const workers = [], rows = [], signal = {};
