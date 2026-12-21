@@ -18,6 +18,14 @@
   details {padding:.8rem 0;border-top:1px solid #ded9cf;overflow-wrap:anywhere}
   p {margin:.8rem 0}
   [hidden] {display:none!important}
+  input[type=checkbox] {width:auto;display:inline;margin:0 .4rem 0 0}
+  .options {display:flex;flex-wrap:wrap;gap:1rem;margin:1rem 0}
+  #names {display:grid;grid-template-columns:repeat(auto-fit,minmax(10rem,1fr));gap:.6rem}
+  .turn {border-left:4px solid #bbb;padding:.65rem .8rem;margin:.5rem 0}
+  .turn textarea {margin:.3rem 0;field-sizing:content;min-height:3rem}
+  .turn select {display:inline;width:auto;max-width:100%;margin:0 .5rem 0 0}
+  .color .turn[data-voice] {border-left-color:hsl(var(--h) 55% 36%);background:hsl(var(--h) 50% 95%)}
+  #checks {max-height:65vh;overflow:auto}
 </style>
 <body class="site-page">
 <main>
@@ -28,6 +36,13 @@
     <label>Recording<input id="file" type="file" accept=".m4a,audio/mp4,audio/x-m4a"></label>
     <audio id="player" controls hidden></audio>
     <label>Spoken language<select id="language"><option value="english">English</option><option value="bulgarian">Български (Bulgarian)</option></select></label>
+    <label><input id="voices" type="checkbox">Recognize different speakers</label>
+    <div id="voiceSettings" hidden>
+      <label>Number of speakers<select id="count"><option value="0">Detect automatically</option></select></label>
+      <p>Choose the number if you know it. Automatic detection can split one voice into several labels. Check overlapping speech and short replies.</p>
+      <p>Speaker detection downloads about 58 MB from Hugging Face on first use and analyzes the full recording before transcription. Long files may take considerable time and memory.</p>
+      <small>Powered by <a href="https://huggingface.co/Transcripta/sherpa-onnx-speaker-diarization-wasm">Sherpa-ONNX, pyannote and speaker embeddings</a>.</small>
+    </div>
     <label>CPU usage<select id="performanceMode" aria-describedby="capacity">
       <option value="auto">Automatic · balanced memory use</option>
       <option value="high">High · target 80% of logical CPUs</option>
@@ -42,17 +57,23 @@
     <progress id="progress" hidden></progress>
   </section>
   <section id="output" hidden>
-    <label for="draft">Editable transcript</label>
-    <textarea id="draft" rows="10"></textarea>
+    <h2>Transcript</h2>
+    <div id="names"></div>
+    <div class="options">
+      <label><input type="checkbox" id="timestamps">Include timestamps</label>
+      <label id="highlightLabel"><input type="checkbox" id="highlight" checked>Highlight speakers</label>
+    </div>
+    <label>Export format<select id="format"><option value="txt">Plain text (.txt)</option><option value="md">Markdown (.md)</option><option value="srt">Subtitles (.srt) · always timed</option></select></label>
+    <details><summary>Preview export</summary><textarea id="draft" aria-label="Export preview" readonly rows="8"></textarea></details>
     <button id="copy">Copy text</button>
     <button id="save">Download .txt</button>
     <span id="feedback" role="status"></span>
-    <h2>Review</h2>
-    <p>Whisper Small transcribes the recording. We flag missing text, unexpected alphabets and repeated phrases. Replay sections to check names, numbers and other details.</p>
+    <h2>Edit and review</h2>
+    <p>Edit text below. Play from any timestamp to check the recording. Edits update the preview, clipboard text and download.</p>
     <p id="report"></p>
     <div id="checks"></div>
   </section>
 </main>
-<script type="module" src="app.js?v=3"></script>
+<script type="module" src="app.js?v=4"></script>
 </body>
 </html>

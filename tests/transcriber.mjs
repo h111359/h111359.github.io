@@ -72,3 +72,26 @@ async function testPool(cancel) {
 }
 await testPool(false);
 await testPool(true);
+
+import { clock, render, speakerRanges } from '../apps/transcriber/voices.js';
+
+const voices = speakerRanges(samples, [
+  { start: 0, end: 4, speaker: 7 },
+  { start: 3, end: 8, speaker: 2 },
+  { start: 9, end: 61, speaker: 7 }
+]);
+assert.equal(voices[0][0], 0);
+assert.equal(voices.at(-1)[1], samples.length);
+assert.equal(voices[0][1], rate * 3.5);
+assert.ok(voices[0][3] && voices[1][3]);
+assert.equal(voices[1][2], 2);
+assert.equal(voices.at(-1)[2], 1);
+voices.forEach(([a, b], i) => {
+  if (i) assert.equal(a, voices[i - 1][1]);
+  assert.ok(b > a && b - a <= 29 * rate);
+});
+assert.equal(clock(7697 * rate), '02:08:17');
+const edited = [{ id: 1, start: 0, end: rate * 3.5, text: 'Здравей!' }];
+assert.equal(render(edited, {}, false, 'txt'), 'Speaker 1: Здравей!');
+assert.equal(render(edited, {1:'Иван'}, true, 'md'), '[00:00:00] **Иван:** Здравей!');
+assert.equal(render(edited, {1:'Иван'}, false, 'srt'), '1\n00:00:00,000 --> 00:00:03,500\nИван: Здравей!');
