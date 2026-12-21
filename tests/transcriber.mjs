@@ -112,3 +112,67 @@ const edited = [{ id: 1, start: 0, end: rate * 3.5, text: 'Здравей!' }];
 assert.equal(render(edited, {}, false, 'txt'), 'Speaker 1: Здравей!');
 assert.equal(render(edited, {1:'Иван'}, true, 'md'), '[00:00:00] **Иван:** Здравей!');
 assert.equal(render(edited, {1:'Иван'}, false, 'srt'), '1\n00:00:00,000 --> 00:00:03,500\nИван: Здравей!');
+
+import { identify, voiceWorkers, voiceBatchSize } from '../apps/transcriber/voices.js';
+
+assert.equal(voiceBatchSize(rate * 240, 2), rate * 80);
+assert.equal(voiceBatchSize(rate * 30, 4), rate * 60);
+assert.equal(voiceBatchSize(rate * 7697, 4), rate * 300);
+
+assert.equal(voiceWorkers('low', 8), 1);
+assert.equal(voiceWorkers('auto', 8), 7);
+assert.equal(voiceWorkers('high', 8), 7);
+assert.equal(voiceWorkers('full', 8), 8);
+assert.equal(voiceWorkers('auto', 16), 13);
+assert.equal(voiceWorkers('full', 1), 1);
+
+async function testParallelDetection(mode) {
+  const size = rate * 300;
+  const samples = new Int16Array(size * 2 + rate * 2);
+  samples[0] = 16384;
+  const controller = new AbortController();
+  const workers = [], progress = [];
+  let previous, active = 0, peak = 0, attempts = 0;
+  function create() {
+    const worker = {
+      terminate() { this.stopped = true; },
+      postMessage({ audio }) {
+        const send = data => this.onmessage({ data });
+        if (!audio) return send({ ready: true });
+        if (audio[0] !== 0.5) throw Error('Missing shared sample');
+        const index = attempts++;
+        const offset = index ? 5 : 0;
+        const speaker = index % 2;
+        const turns = [{ start: 0, end: 1, speaker }];
+        if (offset) turns.push({ start: offset, end: offset + 1, speaker });
+        const finish = () => {
+          active--;
+          send(index === 1 && mode === 'retry' ? { error: 'Memory pressure' } : { turns });
+        };
+        peak = Math.max(peak, ++active);
+        if (index === 1) previous = finish;
+        else if (index === 2 && mode === 'cancel') controller.abort();
+        else {
+          finish();
+          if (index === 2) previous(); // second concurrent job completes first
+        }
+      }
+    };
+    workers.push(worker);
+    return worker;
+  }
+  const task = identify(samples, 0, controller.signal, (_, done) => progress.push(done), 2, create);
+  if (mode === 'cancel') await assert.rejects(task, /Cancelled/);
+  else {
+    const turns = await task;
+    assert.deepEqual(turns.map(t => [t.start, t.speaker]), [[0, 0], [300, 0], [600, 0]]);
+    assert.equal(attempts, mode === 'retry' ? 4 : 3);
+    assert.deepEqual([...new Set(progress)], [0, 1, 2, 3]);
+    assert.ok(progress.every((n, i) => !i || n >= progress[i - 1]));
+  }
+  assert.equal(peak, 2);
+  assert.ok(workers.every(worker => worker.stopped));
+}
+await testParallelDetection('normal');
+await testParallelDetection('retry');
+await testParallelDetection('cancel');

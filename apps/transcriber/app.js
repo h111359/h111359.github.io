@@ -1,4 +1,4 @@
-﻿import { identify, speakerRanges, clock, render } from './voices.js?v=5';
+﻿import { voiceWorkers, identify, speakerRanges, clock, render } from './voices.js?v=7';
 import { decode } from './decode.js';
 import { plan, runPool } from './pool.js?v=5';
 import { rate, split, review } from './review.js';
@@ -29,7 +29,10 @@ stop.onclick = () => cancel?.();
 
 const ui = Object.fromEntries([...document.querySelectorAll('[id]')].map(el => [el.id, el]));
 for (let n = 2; n <= 12; n++) ui.count.add(new Option(String(n), String(n)));
-ui.voices.onchange = () => ui.voiceSettings.hidden = !ui.voices.checked;
+ui.voices.onchange = () => {
+  ui.voiceSettings.hidden = !ui.voices.checked;
+  performanceMode.onchange();
+};
 
 function showResults(rows, ranges) {
   output.hidden = false;
@@ -115,12 +118,17 @@ function settings(sections = Infinity, duration = player.duration) {
   const longRecording = duration >= 1800 || file.files[0]?.size >= 32 * 1024 * 1024;
   return plan(performanceMode.value, cores, navigator.deviceMemory || 4, isolated, sections, longRecording);
 }
+function speakerLimit() {
+  return voiceWorkers(performanceMode.value, cores);
+}
 function describe({ workers, threads }) {
   return isolated ? threads + ' CPU thread(s)' : workers + ' parallel worker(s)';
 }
 performanceMode.onchange = () => {
   document.getElementById('capacity').textContent = cores + ' logical CPUs reported. Up to ' +
-    describe(settings()) + '. ' + (isolated ? 'One shared model.' :
+    describe(settings()) + ' for transcription. ' +
+    (ui.voices.checked ? 'Speaker detection uses up to ' + speakerLimit() + ' workers after the first batch. ' : '') +
+    (isolated ? 'Whisper uses one shared model.' :
       'Each worker uses a separate model copy. Short recordings use fewer workers. Choose low memory if the browser slows down.');
 };
 performanceMode.onchange();
@@ -167,7 +175,7 @@ start.onclick = async () => {
           status.textContent = message;
           progress.max = total;
           progress.value = completed;
-        });
+        }, speakerLimit());
       ranges = speakerRanges(samples, turns);
     } else {
       ranges = split(samples);

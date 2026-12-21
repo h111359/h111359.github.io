@@ -36,69 +36,134 @@ export function matchVoices(local, anchors, offset, duration, count) {
   return turns;
 }
 
-export function identify(samples, count, signal, update) {
+export function voiceWorkers(mode, cores) {
+  if (mode === 'low') return 1;
+  return Math.max(1, mode === 'full' ? cores : Math.ceil(cores * 0.8));
+}
+
+function request(worker, data, signal) {
   return new Promise((resolve, reject) => {
-    const worker = new Worker('./voices-worker.js?v=5');
-    const size = 300 * rate;
-    const total = Math.ceil(samples.length / size);
-    const references = [];
-    const result = [];
-    let cursor = 0, end, anchors, offset, timer;
-    function finish(error) {
-      clearTimeout(timer);
-      worker.terminate();
-      signal.removeEventListener('abort', abort);
-      if (error) reject(new Error(error));
-      else if (!result.length) reject(new Error('No voices detected.'));
-      else resolve(result);
-    }
+    const timeout = setTimeout(() => finish('Speaker detection timed out.'), 15 * 60 * 1000);
     const abort = () => finish('Cancelled.');
-    signal.addEventListener('abort', abort, { once: true });
-    function timeout() {
-      clearTimeout(timer);
-      timer = setTimeout(() => finish('Speaker detection timed out. Check available memory and your connection.'), 15 * 60 * 1000);
+    function finish(error, reply) {
+      clearTimeout(timeout);
+      signal.removeEventListener('abort', abort);
+      worker.onmessage = worker.onerror = worker.onmessageerror = null;
+      if (error) reject(new Error(error));
+      else resolve(reply);
     }
-    function send() {
-      if (cursor >= samples.length) return finish();
-      end = Math.min(cursor + size, samples.length);
-      const n = Math.floor(cursor / size) + 1;
-      update('Identifying speakers · batch ' + n + ' of ' + total, n - 1, total);
-      // Limit reference overhead even if the automatic detector over-splits.
-      anchors = references.slice(0, 12).map(({ from, length }, id) => ({
+    signal.addEventListener('abort', abort, { once: true });
+    worker.onerror = event => finish(event.message || 'Speaker worker failed.');
+    worker.onmessageerror = () => finish('Could not read speaker results.');
+    worker.onmessage = event => finish(event.data.error, event.data);
+    try {
+      if (signal.aborted) return abort();
+      worker.postMessage(data, data.audio ? [data.audio.buffer] : []);
+    } catch (error) { finish(error.message); }
+  });
+}
+
+function batchAudio(samples, start, end, anchors) {
+  const offset = anchors.length * 5 * rate;
+  const audio = new Float32Array(offset + end - start);
+  const scale = samples instanceof Int16Array ? 1 / 32768 : 1;
+  function copy(from, length, at) {
+    for (let i = 0; i < length; i++) audio[at + i] = samples[from + i] * scale;
+  }
+  for (const anchor of anchors) copy(anchor.from, anchor.length, anchor.start * rate);
+  copy(start, end - start, offset);
+  return audio;
+}
+
+export function voiceBatchSize(length, limit) {
+  const maximum = 300 * rate;
+  // When there are too few batches for a reference pass and a parallel
+  // group, divide the recording evenly, retaining at least a minute of context.
+  if (limit === 1 || length > limit * maximum) return maximum;
+  return Math.max(60 * rate, Math.ceil(length / (limit + 1)));
+}
+
+export async function identify(samples, count, signal, update, limit = voiceWorkers('auto', navigator.hardwareConcurrency || 2),
+  create = () => new Worker('./voices-worker.js?v=5')) {
+  const workers = [];
+  const references = [];
+  const result = [];
+  const size = voiceBatchSize(samples.length, limit);
+  const total = Math.ceil(samples.length / size);
+  const jobs = Array.from({ length: total }, (_, i) => i);
+  let completed = 0;
+  try {
+    while (jobs.length) {
+      // Establish shared voices before parallel work. Warm the model cache once.
+      const target = references.length ? Math.min(limit, jobs.length) : 1;
+      while (workers.length > target) workers.pop().terminate();
+      while (workers.length < target) {
+        let worker;
+        try {
+          worker = create();
+          await request(worker, { count }, signal);
+          workers.push(worker);
+        } catch (error) {
+          worker?.terminate();
+          if (!workers.length || signal.aborted) throw error;
+          limit = workers.length;
+          break;
+        }
+      }
+      const anchors = references.slice(0, 12).map(({ from, length }, id) => ({
         id, from, length, start: id * 5, end: id * 5 + length / rate
       }));
-      offset = anchors.length * 5;
-      const audio = new Float32Array(offset * rate + end - cursor);
-      const scale = samples instanceof Int16Array ? 1 / 32768 : 1;
-      function copy(from, length, at) {
-        for (let i = 0; i < length; i++) audio[at + i] = samples[from + i] * scale;
+      const wave = jobs.splice(0, Math.min(target, workers.length));
+      let active = wave.length;
+      function report() {
+        const percent = Math.floor(completed * 100 / total);
+        const running = active ? ' · ' + active + (active === 1 ? ' active worker' : ' active workers') : '';
+        update('Identifying speakers · ' + percent + '% · ' + completed + '/' + total +
+          ' batches complete' + running, completed, total);
       }
-      for (const anchor of anchors) copy(anchor.from, anchor.length, anchor.start * rate);
-      copy(cursor, end - cursor, offset * rate);
-      timeout();
-      worker.postMessage({ audio }, [audio.buffer]);
-    }
-    worker.onerror = event => finish(event.message || 'Speaker worker failed.');
-    worker.onmessage = ({ data }) => {
-      try {
-        if (data.error) return finish(data.error);
-        if (data.ready) return send();
-        const turns = matchVoices(data.turns, anchors, offset, (end - cursor) / rate, count);
-        for (const turn of turns) {
-          const { start, end: stop, speaker } = turn;
-          const length = Math.min(4 * rate, Math.floor((stop - start) * rate));
-          if (!references[speaker] || length > references[speaker].length) {
-            references[speaker] = { from: cursor + Math.floor(((start + stop) * rate - length) / 2), length };
-          }
-          result.push({ start: start + cursor / rate, end: stop + cursor / rate, speaker });
+      report();
+      // All jobs in this group use the same reference snapshot. Commit in time order.
+      const outputs = await Promise.allSettled(wave.map(async (index, i) => {
+        const start = index * size;
+        const end = Math.min(start + size, samples.length);
+        try {
+          const audio = batchAudio(samples, start, end, anchors);
+          const reply = await request(workers[i], { audio }, signal);
+          const turns = matchVoices(reply.turns, anchors, anchors.length * 5, (end - start) / rate, count);
+          completed++;
+          return turns;
+        } finally {
+          active--;
+          if (!signal.aborted) report();
         }
-        cursor = end;
-        send();
-      } catch (error) { finish(error.message); }
-    };
-    timeout();
-    worker.postMessage({ count });
-  });
+      }));
+      if (signal.aborted) throw new Error('Cancelled.');
+      for (let i = outputs.length - 1; i >= 0; i--) {
+        if (outputs[i].status !== 'rejected') continue;
+        workers.splice(i, 1)[0].terminate();
+        if (!workers.length) {
+          if (limit === 1 || wave.length === 1) throw outputs[i].reason;
+          limit = 1;
+        } else limit = workers.length;
+        jobs.unshift(wave[i]);
+      }
+      outputs.forEach((output, i) => {
+        if (output.status !== 'fulfilled') return;
+        const cursor = wave[i] * size;
+        for (const {start, end, speaker} of output.value) {
+          const length = Math.min(4 * rate, Math.floor((end - start) * rate));
+          if (!references[speaker] || length > references[speaker].length) {
+            references[speaker] = { from: cursor + Math.floor(((start + end) * rate - length) / 2), length };
+          }
+          result.push({ start: start + cursor / rate, end: end + cursor / rate, speaker });
+        }
+      });
+    }
+    if (!result.length) throw new Error('No voices detected.');
+    return result.sort((a, b) => a.start - b.start);
+  } finally {
+    for (const worker of workers) worker.terminate();
+  }
 }
 
 // Preserve all audio. Divide overlaps at their midpoint and flag ambiguous turns.
