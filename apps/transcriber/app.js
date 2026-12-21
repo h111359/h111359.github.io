@@ -1,4 +1,4 @@
-﻿import { voiceWorkers, identify, speakerRanges, clock, render } from './voices.js?v=7';
+﻿import { voiceWorkers, identify, speakerRanges, clock, render } from './voices.js?v=8';
 import { decode } from './decode.js';
 import { plan, runPool } from './pool.js?v=5';
 import { rate, split, review } from './review.js';
@@ -127,7 +127,7 @@ function describe({ workers, threads }) {
 performanceMode.onchange = () => {
   document.getElementById('capacity').textContent = cores + ' logical CPUs reported. Up to ' +
     describe(settings()) + ' for transcription. ' +
-    (ui.voices.checked ? 'Speaker detection uses up to ' + speakerLimit() + ' workers after the first batch. ' : '') +
+    (ui.voices.checked ? 'Speaker detection uses up to ' + speakerLimit() + ' workers from the first batch. ' : '') +
     (isolated ? 'Whisper uses one shared model.' :
       'Each worker uses a separate model copy. Short recordings use fewer workers. Choose low memory if the browser slows down.');
 };

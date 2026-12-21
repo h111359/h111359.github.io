@@ -4,6 +4,7 @@
 // examples of earlier voices and match by the time covered in those examples.
 export function matchVoices(local, anchors, offset, duration, count) {
   const scores = [];
+  const nextId = anchors.reduce((n, anchor) => Math.max(n, anchor.id + 1), 0);
   for (const { id, start, end } of anchors) {
     for (const turn of local) {
       const overlap = Math.min(end, turn.end) - Math.max(start, turn.start);
@@ -22,7 +23,7 @@ export function matchVoices(local, anchors, offset, duration, count) {
     const end = Math.min(duration, turn.end - offset);
     if (end <= start) continue;
     if (!ids.has(turn.speaker)) {
-      let id = anchors.length;
+      let id = nextId;
       while (used.has(id)) id++;
       if (count && id >= count) {
         id = 0;
@@ -63,13 +64,14 @@ function request(worker, data, signal) {
   });
 }
 
-function batchAudio(samples, start, end, anchors) {
-  const offset = anchors.length * 5 * rate;
+function batchAudio(samples, start, end, anchors, prefix) {
+  const offset = prefix * rate;
   const audio = new Float32Array(offset + end - start);
   const scale = samples instanceof Int16Array ? 1 / 32768 : 1;
   function copy(from, length, at) {
     for (let i = 0; i < length; i++) audio[at + i] = samples[from + i] * scale;
   }
+  if (!anchors.length && prefix) copy(0, offset - rate, 0);
   for (const anchor of anchors) copy(anchor.from, anchor.length, anchor.start * rate);
   copy(start, end - start, offset);
   return audio;
@@ -77,10 +79,9 @@ function batchAudio(samples, start, end, anchors) {
 
 export function voiceBatchSize(length, limit) {
   const maximum = 300 * rate;
-  // When there are too few batches for a reference pass and a parallel
-  // group, divide the recording evenly, retaining at least a minute of context.
+  // Divide shorter recordings evenly, retaining a minute of context when possible.
   if (limit === 1 || length > limit * maximum) return maximum;
-  return Math.max(60 * rate, Math.ceil(length / (limit + 1)));
+  return Math.max(60 * rate, Math.ceil(length / limit));
 }
 
 export async function identify(samples, count, signal, update, limit = voiceWorkers('auto', navigator.hardwareConcurrency || 2),
@@ -94,12 +95,12 @@ export async function identify(samples, count, signal, update, limit = voiceWork
   let completed = 0;
   try {
     while (jobs.length) {
-      // Establish shared voices before parallel work. Warm the model cache once.
-      const target = references.length ? Math.min(limit, jobs.length) : 1;
+      const target = Math.min(limit, jobs.length);
       while (workers.length > target) workers.pop().terminate();
       while (workers.length < target) {
         let worker;
         try {
+          update('Preparing speaker workers · ' + (workers.length + 1) + ' of ' + target, completed, total);
           worker = create();
           await request(worker, { count }, signal);
           workers.push(worker);
@@ -110,9 +111,10 @@ export async function identify(samples, count, signal, update, limit = voiceWork
           break;
         }
       }
-      const anchors = references.slice(0, 12).map(({ from, length }, id) => ({
-        id, from, length, start: id * 5, end: id * 5 + length / rate
-      }));
+      const anchors = references.map((ref, id) => ({ ...ref, id })).filter(Boolean)
+        .slice(0, 12).map((ref, i) => ({
+          ...ref, start: i * 5, end: i * 5 + ref.length / rate
+        }));
       const wave = jobs.splice(0, Math.min(target, workers.length));
       let active = wave.length;
       function report() {
@@ -122,16 +124,18 @@ export async function identify(samples, count, signal, update, limit = voiceWork
           ' batches complete' + running, completed, total);
       }
       report();
-      // All jobs in this group use the same reference snapshot. Commit in time order.
+      // On the first wave, all workers hear the same opening excerpt. Batch zero
+      // already contains it. Other batches get a copy plus one second of silence.
+      const opening = !anchors.length && wave.length > 1 ? Math.min(45, Math.floor(size / rate)) : 0;
       const outputs = await Promise.allSettled(wave.map(async (index, i) => {
         const start = index * size;
         const end = Math.min(start + size, samples.length);
         try {
-          const audio = batchAudio(samples, start, end, anchors);
+          const prefix = opening && index !== 0 ? opening + 1 : anchors.length * 5;
+          const audio = batchAudio(samples, start, end, anchors, prefix);
           const reply = await request(workers[i], { audio }, signal);
-          const turns = matchVoices(reply.turns, anchors, anchors.length * 5, (end - start) / rate, count);
           completed++;
-          return turns;
+          return { local: reply.turns, prefix, duration: (end - start) / rate };
         } finally {
           active--;
           if (!signal.aborted) report();
@@ -147,10 +151,22 @@ export async function identify(samples, count, signal, update, limit = voiceWork
         } else limit = workers.length;
         jobs.unshift(wave[i]);
       }
+      // Use one common numbering for the excerpt even when workers finish out of order.
+      if (opening) {
+        const first = outputs.find(output => output.status === 'fulfilled');
+        const ids = new Map();
+        for (const { start, end, speaker } of first?.value.local ?? []) {
+          if (start >= opening) continue;
+          if (!ids.has(speaker)) ids.set(speaker, ids.size);
+          anchors.push({ id: ids.get(speaker), start, end: Math.min(end, opening) });
+        }
+      }
       outputs.forEach((output, i) => {
         if (output.status !== 'fulfilled') return;
         const cursor = wave[i] * size;
-        for (const {start, end, speaker} of output.value) {
+        const { local, prefix, duration } = output.value;
+        const turns = matchVoices(local, anchors, prefix, duration, count);
+        for (const {start, end, speaker} of turns) {
           const length = Math.min(4 * rate, Math.floor((end - start) * rate));
           if (!references[speaker] || length > references[speaker].length) {
             references[speaker] = { from: cursor + Math.floor(((start + end) * rate - length) / 2), length };

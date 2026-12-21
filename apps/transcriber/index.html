@@ -40,7 +40,7 @@
     <div id="voiceSettings" hidden>
       <label>Number of speakers<select id="count"><option value="0">Detect automatically</option></select></label>
       <p>Choose the number if you know it. Automatic detection can split one voice into several labels. Check overlapping speech and short replies.</p>
-      <p>Speaker detection downloads about 58 MB on first use. The first batch establishes voice samples. Later batches run in parallel when possible. Check labels around batch boundaries, especially when voices overlap.</p>
+      <p>Speaker detection downloads about 58 MB on first use. Workers share a short opening excerpt so batches can run in parallel from the start. Check labels around batch boundaries, especially when voices overlap.</p>
       <small>Powered by <a href="https://huggingface.co/Transcripta/sherpa-onnx-speaker-diarization-wasm">Sherpa-ONNX, pyannote and speaker embeddings</a>.</small>
     </div>
     <label>CPU usage<select id="performanceMode" aria-describedby="capacity">
@@ -74,6 +74,6 @@
     <div id="checks"></div>
   </section>
 </main>
-<script type="module" src="app.js?v=7"></script>
+<script type="module" src="app.js?v=8"></script>
 </body>
 </html>

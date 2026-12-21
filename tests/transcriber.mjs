@@ -115,7 +115,7 @@ assert.equal(render(edited, {1:'Иван'}, false, 'srt'), '1\n00:00:00,000 --> 
 
 import { identify, voiceWorkers, voiceBatchSize } from '../apps/transcriber/voices.js';
 
-assert.equal(voiceBatchSize(rate * 240, 2), rate * 80);
+assert.equal(voiceBatchSize(rate * 240, 2), rate * 120);
 assert.equal(voiceBatchSize(rate * 30, 4), rate * 60);
 assert.equal(voiceBatchSize(rate * 7697, 4), rate * 300);
 
@@ -141,7 +141,7 @@ async function testParallelDetection(mode) {
         if (!audio) return send({ ready: true });
         if (audio[0] !== 0.5) throw Error('Missing shared sample');
         const index = attempts++;
-        const offset = index ? 5 : 0;
+        const offset = index === 0 ? 0 : index === 1 ? 46 : 5;
         const speaker = index % 2;
         const turns = [{ start: 0, end: 1, speaker }];
         if (offset) turns.push({ start: offset, end: offset + 1, speaker });
@@ -150,11 +150,11 @@ async function testParallelDetection(mode) {
           send(index === 1 && mode === 'retry' ? { error: 'Memory pressure' } : { turns });
         };
         peak = Math.max(peak, ++active);
-        if (index === 1) previous = finish;
-        else if (index === 2 && mode === 'cancel') controller.abort();
+        if (index === 0) previous = finish;
+        else if (index === 1 && mode === 'cancel') controller.abort();
         else {
           finish();
-          if (index === 2) previous(); // second concurrent job completes first
+          if (index === 1) previous(); // second concurrent job completes first
         }
       }
     };
