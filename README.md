@@ -21,9 +21,9 @@ Family trip stories use a shared static gallery system:
 - `trips/template/` is the copy-ready starting point for a new trip.
 - `trips/data_editor.html` is the canonical local editor for every trip's `data/` directory.
 - `scripts/generate_trip_event.py` creates one event data file from a public Google Drive folder without credentials.
-- Root-level peer folders such as `china/` publish real trips at stable URLs.
+- Each trip has its own folder under `trips/`.
 
-The existing China journal remains available under `china/`. Its event hashes, registry, and authored `china/data/*.js` stories retain their existing schema and URLs while its application code and styling come from `trips/shared/`.
+The existing China journal is available under `trips/china/`. Its event hashes, registry, and authored `trips/china/data/*.js` stories retain their existing schema while its application code and styling come from `trips/shared/`.
 
 See [trips/README.md](trips/README.md) for configuration, event generation, editing, validation, and publication instructions.
 
@@ -39,7 +39,7 @@ python3 -m http.server 8765
 
 Then open one of these local URLs:
 
-- `http://127.0.0.1:8765/china/` — China journal
+- `http://127.0.0.1:8765/trips/china/` — China journal
 - `http://127.0.0.1:8765/trips/template/` — trip template
 
 The Video & Audio Converter is self-contained and can also be opened directly
